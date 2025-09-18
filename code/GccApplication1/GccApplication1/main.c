@@ -107,7 +107,7 @@ static char keypad_getkey(void){
 				if (rows & (1<<3)) r = 0;      // PL3 -> row A
 				else if (rows & (1<<4)) r = 1; // PL4 -> row B
 				else if (rows & (1<<5)) r = 2; // PL5 -> row C
-				else                            r = 3; // PL6 -> row D
+				else r = 3; // PL6 -> row D
 
 				// Wait for release
 				while ( ((~KP_PIN) & ROW_MASK) ) { _delay_ms(1); }
@@ -128,7 +128,8 @@ static uint16_t read_step_seconds(void){
 	char buf[5] = {0};   // allow up to 4 digits
 	uint8_t len = 0;
 
-	lcd_cmd(0x01); _delay_ms(2);
+	lcd_cmd(0x01);
+	_delay_ms(2);
 	lcd_print("STEP: ");
 	lcd_gotoxy(6,0);
 
@@ -140,8 +141,13 @@ static uint16_t read_step_seconds(void){
 			buf[len++] = k;
 			lcd_data(k);
 			} else if (k == '*' && len){
-			len--; buf[len] = 0;
-			lcd_cmd(0x10); lcd_data(' '); lcd_cmd(0x10);
+			len--; 
+			buf[len] = 0;
+			
+			lcd_cmd(0x10); 
+			lcd_data(' '); 
+			lcd_cmd(0x10);
+			
 			} else if (k == '#'){
 			if (len == 0) return 1;              // default 1s if empty
 			uint32_t s = (uint32_t)atoi(buf);
@@ -159,17 +165,27 @@ int main(void){
 	timer0_init_1ms_polled();
 
 	// 1) Prompt for step (seconds)
-	uint16_t step_s = read_step_seconds();
+	uint16_t step = read_step_seconds();
 
-	// 2) Countdown from 100; every 'step_s' seconds, decrement by 1
+
 	int value = 100;
 	lcd_cmd(0x01); _delay_ms(2);
 	lcd_print_right_aligned_int(value);
 
-	while (value > 0){
-		delay_ms_polled((uint32_t)step_s * 1000UL);  // X seconds (polled)
-		value -= 1;
-		if (value < 0) value = 0;
+	uint8_t restart = 0;
+
+	while (value > 0) {
+		// wait X seconds, but allow '*' to interrupt
+		for (uint32_t ms = 0; ms < (uint32_t)step * 1000UL; ms++) {
+			delay_ms_polled(1);
+			char k = keypad_getkey();
+			if (k == '*') { restart = 1; break; }
+		}
+		if (restart) break;
+
+		// <<< only this line changes >>>
+		if (value > (int)step) value -= (int)step; else value = 0;
+
 		lcd_print_right_aligned_int(value);
 	}
 
